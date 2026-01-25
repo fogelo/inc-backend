@@ -43,9 +43,10 @@ build:
   # Скрипты выполняются последовательно
   script:
     # Логинимся в GitLab Container Registry
-    - echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin $CI_REGISTRY
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin $CI_REGISTRY
     # echo password | docker login → передаём пароль через stdin (безопаснее чем в командной строке)
     # $CI_REGISTRY - автоматическая переменная (registry.gitlab.com)
+    # $CI_REGISTRY_USER и $CI_REGISTRY_PASSWORD - автоматические переменные GitLab для доступа к Registry
 
     # Собираем Docker образ
     - docker build -t $DOCKER_IMAGE --target production .

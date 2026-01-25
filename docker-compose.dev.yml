@@ -1,0 +1,108 @@
+services:
+  # ============================================
+  # Сервис приложения (Node.js)
+  # ============================================
+  app:
+    # Имя контейнера формируется из переменной CONTAINER_PREFIX
+    # Пример: main-app-dev, l1-app-dev, l2-app-dev
+    container_name: ${CONTAINER_PREFIX:-main}-app-dev
+    # ${CONTAINER_PREFIX:-main} → берёт значение из .env, если нет - использует "main"
+
+    # Собираем образ из Dockerfile в текущей директории
+    build:
+      context: .              # Путь к Dockerfile (текущая директория)
+      target: development     # Используем stage "development" из Dockerfile
+
+    # Монтируем volumes для hot-reload
+    volumes:
+      - ./src:/app/src                      # Монтируем исходники
+      - ./package.json:/app/package.json    # Монтируем package.json
+      - ./tsconfig.json:/app/tsconfig.json  # Монтируем tsconfig.json
+      # НЕ монтируем node_modules и dist - они остаются в контейнере
+
+    # Пробрасываем порты (используем переменные из .env)
+    ports:
+      - "${APP_PORT:-3000}:3000"      # Внешний порт из .env, внутренний всегда 3000
+      - "${DEBUG_PORT:-9229}:9229"    # Порт для отладчика Node.js
+    # Пример: для main будет 3000:3000, для l1 будет 3001:3000
+
+    # Переменные окружения
+    environment:
+      - NODE_ENV=development
+      - PORT=3000
+      - MONGODB_URI=mongodb://mongodb:27017/${DB_NAME:-main_dev}
+      # mongodb - это имя сервиса БД (Docker автоматически резолвит DNS)
+      # 27017 - стандартный порт MongoDB ВНУТРИ контейнера
+      # ${DB_NAME} - имя базы данных из .env
+
+    # Зависимости - app запустится только после mongodb
+    depends_on:
+      - mongodb
+
+    # Подключаем к сети
+    networks:
+      - dev-network
+
+    # Автоматический перезапуск при падении
+    restart: unless-stopped
+
+
+  # ============================================
+  # Сервис MongoDB
+  # ============================================
+  mongodb:
+    # Используем готовый образ MongoDB
+    image: mongo:7.0
+
+    # Имя контейнера формируется из переменной
+    container_name: ${CONTAINER_PREFIX:-main}-mongodb-dev
+
+    # Пробрасываем порт (чтобы подключаться из MongoDB Compass)
+    ports:
+      - "${MONGO_PORT:-27017}:27017"
+    # Пример: для main будет 27017:27017, для l1 будет 27018:27017
+
+    # Volume для сохранения данных БД
+    # Используем фиксированное имя volume (mongodb_data),
+    # а реальное имя задаётся через параметр name в секции volumes
+    volumes:
+      - mongodb_data:/data/db
+      # Docker создаст volume с именем из .env: main_mongodb_data, l1_mongodb_data и т.д.
+      # /data/db - путь внутри контейнера, где MongoDB хранит данные
+
+    # Переменные окружения для MongoDB
+    environment:
+      - MONGO_INITDB_DATABASE=${DB_NAME:-main_dev}
+      # Создаёт базу данных при первом запуске
+
+    # Подключаем к сети
+    networks:
+      - dev-network
+
+    # Автоматический перезапуск
+    restart: unless-stopped
+
+
+# ============================================
+# Volumes - хранилища данных
+# ============================================
+volumes:
+  mongodb_data:
+    # Используем параметр name для динамического имени
+    # Docker подставит значение CONTAINER_PREFIX из .env
+    name: ${CONTAINER_PREFIX:-main}_mongodb_data
+    driver: local
+    # Это создаст: main_mongodb_data, l1_mongodb_data и т.д.
+
+
+# ============================================
+# Networks - сети для связи контейнеров
+# ============================================
+networks:
+  dev-network:
+    # Создаём изолированную сеть для контейнеров
+    # Все сервисы в этой сети могут общаться друг с другом по имени сервиса
+    driver: bridge
+    # driver: bridge → использует драйвер "bridge" для создания виртуальной сети
+    # Это стандартный драйвер Docker, создаёт изолированную сеть между контейнерами
+    # Альтернативы: host (использует сеть хоста), overlay (для Docker Swarm)

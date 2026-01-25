@@ -1,0 +1,78 @@
+version: '3.8'
+
+services:
+  # ============================================
+  # Сервис приложения (Node.js)
+  # ============================================
+  app:
+    # Имя контейнера формируется из переменной (main-app, l1-app, l2-app)
+    container_name: ${CONTAINER_PREFIX:-main}-app
+
+    # Используем готовый образ из GitLab Container Registry
+    image: ${CI_REGISTRY_IMAGE}:${CI_COMMIT_REF_NAME}
+    # CI_REGISTRY_IMAGE - адрес GitLab Registry
+    # CI_COMMIT_REF_NAME - имя ветки (main, l1, l2...)
+    # Пример: registry.gitlab.com/username/project:main
+
+    # В продакшене НЕ пробрасываем порты наружу!
+    # Контейнер доступен только внутри Docker сети по имени "app"
+    # Nginx будет проксировать на app:3000
+
+    # Переменные окружения
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - MONGODB_URI=mongodb://mongodb:27017/${DB_NAME}
+
+    # Зависимости
+    depends_on:
+      - mongodb
+
+    # Подключаем к общей сети
+    networks:
+      - app-network
+
+    # Автоматический перезапуск
+    restart: unless-stopped
+
+
+  # ============================================
+  # Сервис MongoDB
+  # ============================================
+  mongodb:
+    # Имя контейнера
+    container_name: ${CONTAINER_PREFIX:-main}-mongodb
+
+    # Используем готовый образ MongoDB
+    image: mongo:7.0
+
+    # В продакшене НЕ пробрасываем порт наружу
+    # MongoDB доступна только внутри Docker сети
+
+    # Volume для сохранения данных БД
+    volumes:
+      - ${CONTAINER_PREFIX:-main}_mongodb_data:/data/db
+
+    # Переменные окружения для MongoDB
+    environment:
+      - MONGO_INITDB_DATABASE=${DB_NAME}
+
+    # Подключаем к общей сети
+    networks:
+      - app-network
+
+    # Автоматический перезапуск
+    restart: unless-stopped
+
+
+# ============================================
+# Networks - общая сеть для всех контуров
+# ============================================
+networks:
+  app-network:
+    # Используем внешнюю сеть, которая уже создана на VPS
+    # Все контуры (main, l1, l2...) и Nginx находятся в этой сети
+    external: true
+    name: prod-network
+    # external: true → сеть создаётся вручную на VPS, а не Docker Compose
+    # name: prod-network → имя сети, которую мы создадим на VPS

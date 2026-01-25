@@ -49,9 +49,39 @@ CMD pnpm run watch & pnpm run dev
 # ============================================
 FROM base AS production
 
-# Устанавливаем ТОЛЬКО production зависимости
-RUN pnpm install --frozen-lockfile --prod
-# --prod → не устанавливает devDependencies
+# Для установки зависимостей временное, ⚠️ ВРЕМЕННОЕ РЕШЕНИЕ - НЕ ДЛЯ ПРОДАКШЕНА!
+# 
+# ИСТОРИЯ ПРОБЛЕМЫ:
+# Изначально здесь было: RUN pnpm install --frozen-lockfile --prod
+# Это устанавливало только production зависимости (без devDependencies).
+# Проблема: TypeScript компилятор (tsc) находится в devDependencies,
+# поэтому команда "pnpm run build" падала с ошибкой "sh: tsc: not found"
+#
+# ТЕКУЩЕЕ РЕШЕНИЕ (временное):
+# Убрали флаг --prod, теперь устанавливаются ВСЕ зависимости.
+# Это работает, но НЕПРАВИЛЬНО, потому что:
+# - Увеличивает размер образа на 50-100 МБ
+# - В production попадают ненужные пакеты (typescript, eslint, jest, prettier и т.д.)
+# - Увеличивается attack surface (больше потенциальных уязвимостей в зависимостях)
+# - Не соответствует Docker best practices
+# 
+# ПРАВИЛЬНОЕ РЕШЕНИЕ (TODO):
+# Использовать multi-stage build с отдельным builder stage:
+#
+# Stage 3: Builder (новый stage)
+# FROM base AS builder
+# RUN pnpm install --frozen-lockfile  # Все зависимости для компиляции
+# COPY . .
+# RUN pnpm run build                   # Компилируем TS → JS
+#
+# Stage 4: Production (финальный образ)
+# FROM base AS production
+# RUN pnpm install --frozen-lockfile --prod  # Только runtime зависимости
+# COPY --from=builder /app/dist ./dist       # Копируем скомпилированный код
+# CMD ["node", "dist/index.js"]
+#
+# Пример: https://docs.docker.com/build/building/multi-stage/
+RUN pnpm install --frozen-lockfile
 
 # Копируем исходный код
 COPY . .

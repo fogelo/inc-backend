@@ -99,71 +99,59 @@ deploy:
     # Это предотвращает интерактивный вопрос "Are you sure you want to continue connecting?"
 
   script:
-    # Подключаемся к VPS и выполняем деплой
+    # Передаем переменные и выполняем команды на VPS
     - |
-      ssh $VPS_USER@$VPS_HOST << 'EOF'
-        # Переходим в директорию деплоя
+      ssh $VPS_USER@$VPS_HOST "bash -s" << EOF
+        set -e
         cd /opt/deployments/main
 
-        # Логинимся в GitLab Registry
         echo "$REGISTRY_PASSWORD" | docker login -u "$REGISTRY_USER" --password-stdin registry.gitlab.com
 
-        # Создаём docker-compose.yml если его нет
         cat > docker-compose.yml << 'COMPOSE_EOF'
-version: '3.8'
+      version: '3.8'
 
-services:
-  app:
-    container_name: main-app
-    image: ${DOCKER_IMAGE}
-    environment:
-      - NODE_ENV=production
-      - PORT=3000
-      - MONGODB_URI=mongodb://mongodb:27017/main_prod
-    depends_on:
-      - mongodb
-    networks:
-      - prod-network
-    restart: unless-stopped
+      services:
+        app:
+          container_name: main-app
+          image: \${DOCKER_IMAGE}
+          environment:
+            - NODE_ENV=production
+            - PORT=3000
+            - MONGODB_URI=mongodb://mongodb:27017/main_prod
+          depends_on:
+            - mongodb
+          networks:
+            - prod-network
+          restart: unless-stopped
 
-  mongodb:
-    container_name: main-mongodb
-    image: mongo:7.0
-    volumes:
-      - main_mongodb_data:/data/db
-    environment:
-      - MONGO_INITDB_DATABASE=main_prod
-    networks:
-      - prod-network
-    restart: unless-stopped
+        mongodb:
+          container_name: main-mongodb
+          image: mongo:7.0
+          volumes:
+            - main_mongodb_data:/data/db
+          environment:
+            - MONGO_INITDB_DATABASE=main_prod
+          networks:
+            - prod-network
+          restart: unless-stopped
 
-volumes:
-  main_mongodb_data:
-    name: main_mongodb_data
-    driver: local
+      volumes:
+        main_mongodb_data:
+          name: main_mongodb_data
+          driver: local
 
-networks:
-  prod-network:
-    external: true
-    name: prod-network
-COMPOSE_EOF
+      networks:
+        prod-network:
+          external: true
+          name: prod-network
+      COMPOSE_EOF
 
-        # Создаём .env файл с переменными
-        cat > .env << 'ENV_EOF'
-DOCKER_IMAGE=${DOCKER_IMAGE}
-ENV_EOF
+        echo "DOCKER_IMAGE=$DOCKER_IMAGE" > .env
 
-        # Пуллим новый образ из Registry
         docker compose pull
-
-        # Останавливаем старые контейнеры и запускаем новые
         docker compose up -d
-
-        # Показываем статус
         docker compose ps
       EOF
-    # EOF → конец heredoc для SSH команд
-    # | → pipe оператор для многострочных команд
 
   # Запускать только для main ветки
   only:
